@@ -58,32 +58,36 @@ jobs:
         run: |
           TAG="${{ inputs.tag }}"
           TITLE="${{ inputs.title }}"
+          cat > dist/notes.md <<'NOTES_EOF'
+          Сборка iOS 27.0.1 (24A446, V57AP) для Xiaomi 13 (fuxi, 12+256 ГБ).
+
+          ### Сборка `userdata-root-sparse.img` из частей:
+          - **Linux / macOS:**
+            ```sh
+            cat userdata-root-sparse.img.part.* > userdata-root-sparse.img
+            ```
+          - **Windows (cmd):**
+            ```cmd
+            copy /b userdata-root-sparse.img.part.* userdata-root-sparse.img
+            ```
+
+          ### Установка:
+          1. Первая установка (стирает Android `userdata`):
+             ```sh
+             fastboot flash userdata userdata-root-sparse.img
+             fastboot reboot bootloader
+             ```
+          2. Запуск / обновление:
+             ```sh
+             fastboot boot boot.img
+             ```
+          NOTES_EOF
+          sed -i 's/^          //' dist/notes.md
           if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/boot.img dist/userdata-root-sparse.img.part.* -R "${{ github.repository }}" --clobber
           else
             gh release create "$TAG" dist/boot.img dist/userdata-root-sparse.img.part.* \
               -R "${{ github.repository }}" \
               --title "$TITLE" \
-              --notes "Сборка iOS 27.0.1 (24A446, V57AP) для Xiaomi 13 (fuxi, 12+256 ГБ).
-
-### Сборка \`userdata-root-sparse.img\` из частей:
-- **Linux / macOS:**
-  \`\`\`sh
-  cat userdata-root-sparse.img.part.* > userdata-root-sparse.img
-  \`\`\`
-- **Windows (cmd):**
-  \`\`\`cmd
-  copy /b userdata-root-sparse.img.part.* userdata-root-sparse.img
-  \`\`\`
-
-### Установка:
-1. Первая установка (стирает Android \`userdata\`):
-   \`\`\`sh
-   fastboot flash userdata userdata-root-sparse.img
-   fastboot reboot bootloader
-   \`\`\`
-2. Запуск / обновление:
-   \`\`\`sh
-   fastboot boot boot.img
-   \`\`\`"
+              --notes-file dist/notes.md
           fi
