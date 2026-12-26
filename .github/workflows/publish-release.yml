@@ -1,0 +1,89 @@
+name: publish-release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag"
+        required: true
+        type: string
+      title:
+        description: "Release title"
+        required: true
+        type: string
+      boot_run_id:
+        description: "Run ID containing images-ios-27.0.1-24A446-v57ap-16k-12gb"
+        required: true
+        type: string
+      userdata_run_id:
+        description: "Optional Run ID containing userdata-root-sparse-ios-27.0.1-24A446-v57ap"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download boot artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist/boot_art
+          gh run download "${{ inputs.boot_run_id }}" -R "${{ github.repository }}" -n images-ios-27.0.1-24A446-v57ap-16k-12gb -D dist/boot_art
+          cp dist/boot_art/boot/boot.img dist/boot.img
+          ls -lh dist/
+
+      - name: Download and split userdata artifact
+        if: inputs.userdata_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist/userdata_art
+          gh run download "${{ inputs.userdata_run_id }}" -R "${{ github.repository }}" -n userdata-root-sparse-ios-27.0.1-24A446-v57ap -D dist/userdata_art
+          IMG=$(find dist/userdata_art -type f -name '*.img*' | head -n 1)
+          echo "Found userdata image: $IMG"
+          ls -lh "$IMG"
+          split -b 1900M -d -a 2 "$IMG" dist/userdata-root-sparse.img.part.
+          rm -rf dist/userdata_art
+          ls -lh dist/
+
+      - name: Create or update GitHub Release and upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.tag }}"
+          TITLE="${{ inputs.title }}"
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/boot.img dist/userdata-root-sparse.img.part.* -R "${{ github.repository }}" --clobber
+          else
+            gh release create "$TAG" dist/boot.img dist/userdata-root-sparse.img.part.* \
+              -R "${{ github.repository }}" \
+              --title "$TITLE" \
+              --notes "Сборка iOS 27.0.1 (24A446, V57AP) для Xiaomi 13 (fuxi, 12+256 ГБ).
+
+### Сборка \`userdata-root-sparse.img\` из частей:
+- **Linux / macOS:**
+  \`\`\`sh
+  cat userdata-root-sparse.img.part.* > userdata-root-sparse.img
+  \`\`\`
+- **Windows (cmd):**
+  \`\`\`cmd
+  copy /b userdata-root-sparse.img.part.* userdata-root-sparse.img
+  \`\`\`
+
+### Установка:
+1. Первая установка (стирает Android \`userdata\`):
+   \`\`\`sh
+   fastboot flash userdata userdata-root-sparse.img
+   fastboot reboot bootloader
+   \`\`\`
+2. Запуск / обновление:
+   \`\`\`sh
+   fastboot boot boot.img
+   \`\`\`"
+          fi
