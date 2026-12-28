@@ -11,6 +11,11 @@ on:
         description: "Release title"
         required: true
         type: string
+      boot_all_run_id:
+        description: "Run ID containing images-ios-27.0.1-24A446-v57ap-16k-all"
+        required: false
+        default: ""
+        type: string
       boot_12gb_run_id:
         description: "Run ID containing images-ios-27.0.1-24A446-v57ap-16k-12gb"
         required: false
@@ -35,6 +40,19 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
+      - name: Download all-RAM boot artifact
+        if: inputs.boot_all_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist/boot_all_art
+          gh run download "${{ inputs.boot_all_run_id }}" -R "${{ github.repository }}" -n images-ios-27.0.1-24A446-v57ap-16k-all -D dist/boot_all_art
+          ls -lh dist/boot_all_art/boot/
+          cp dist/boot_all_art/boot/boot-8gb.img dist/boot-8gb.img
+          cp dist/boot_all_art/boot/boot-12gb.img dist/boot-12gb.img
+          rm -rf dist/boot_all_art
+          ls -lh dist/
+
       - name: Download 12GB boot artifact
         if: inputs.boot_12gb_run_id != ''
         env:
@@ -84,10 +102,7 @@ jobs:
           ### Файлы:
           - **`boot-8gb.img`** — загрузчик/ядро для версии **8/256 ГБ**
           - **`boot-12gb.img`** — загрузчик/ядро для версии **12/256 ГБ**
-          - **`userdata-root-sparse.zip.001–.006`** — корневой образ системы (подходит для обеих версий на 256 ГБ)
-
-          ### Распаковка `userdata-root-sparse.img`:
-          Скачайте все 6 частей `userdata-root-sparse.zip.001–.006` в одну папку и распакуйте `userdata-root-sparse.zip.001` через **7-Zip** или **WinRAR**.
+          - **`userdata-root-sparse.zip.001–.006`** — для первой установки скачайте из релиза [`ios-27.0.1-24A446-81efd40`](https://github.com/Jasur8433/UniXNU-fuxi/releases/tag/ios-27.0.1-24A446-81efd40)
 
           ### Установка (Fastboot):
           1. Первая установка (стирает Android `userdata`):
@@ -108,7 +123,6 @@ jobs:
           sed -i 's/^          //' dist/notes.md
           FILES=(dist/boot-*.img dist/userdata-root-sparse.zip.*)
           if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release delete-asset "$TAG" boot.img -R "${{ github.repository }}" --yes 2>/dev/null || true
             gh release upload "$TAG" "${FILES[@]}" -R "${{ github.repository }}" --clobber
             gh release edit "$TAG" -R "${{ github.repository }}" --title "$TITLE" --notes-file dist/notes.md
           else
