@@ -102,15 +102,15 @@ jobs:
           ### Файлы:
           - **`boot-8gb.img`** — загрузчик/ядро для версии **8/256 ГБ**
           - **`boot-12gb.img`** — загрузчик/ядро для версии **12/256 ГБ**
-          - **`userdata-root-sparse.zip.001–.006`** — для первой установки скачайте из релиза [`ios-27.0.1-24A446-81efd40`](https://github.com/Jasur8433/UniXNU-fuxi/releases/tag/ios-27.0.1-24A446-81efd40)
+          - **`userdata-root-sparse.zip.001…`** — многотомный ZIP с корневым образом `userdata-root-sparse.img` (включая таблицы `OS.vroot` и `SystemOS.vroot`). Скачайте все части `.zip.001`, `.zip.002`, … в одну папку и распакуйте `.zip.001` через **7-Zip**.
 
-          ### Установка (Fastboot):
-          1. Первая установка (стирает Android `userdata`):
+          ### Установка (64-битный Fastboot из Android SDK Platform-Tools):
+          1. Первая установка / обновление корневого раздела (стирает Android `userdata`):
              ```sh
              fastboot flash userdata userdata-root-sparse.img
              fastboot reboot bootloader
              ```
-          2. Запуск / обновление:
+          2. Запуск:
              - Для **8/256 ГБ**:
                ```sh
                fastboot boot boot-8gb.img
