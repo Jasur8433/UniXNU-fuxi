@@ -97,28 +97,39 @@ jobs:
           TAG="${{ inputs.tag }}"
           TITLE="${{ inputs.title }}"
           cat > dist/notes.md <<'NOTES_EOF'
-          Сборка iOS 27.0.1 (24A446, V57AP) для Xiaomi 13 (`fuxi`, SM8550) — версии **8/256 ГБ** и **12/256 ГБ**.
+          Сборка **iOS 27.0.1 (`24A446`, V57AP)** для **Xiaomi 13 (`fuxi`, SM8550)** — версии **8/256 ГБ** и **12/256 ГБ**.
+
+          ### Требования:
+          - **Модель:** Xiaomi 13 (`fuxi`) с памятью **256 ГБ** (`8/256 ГБ` или `12/256 ГБ`), разблокированный Bootloader.
+          - **Базовая прошивка (обязательно):** официальная китайская **HyperOS 3 — `OS3.0.310.0.WMCCNXM`** (Android 16), загруженная хотя бы один раз.
+          - **Инструменты на ПК:** **64-битный** `fastboot` из официального Android SDK Platform-Tools и **7-Zip**.
 
           ### Файлы:
-          - **`boot-8gb.img`** — загрузчик/ядро для версии **8/256 ГБ**
-          - **`boot-12gb.img`** — загрузчик/ядро для версии **12/256 ГБ**
-          - **`userdata-root-sparse.zip.001…`** — многотомный ZIP с корневым образом `userdata-root-sparse.img` (включая таблицы `OS.vroot` и `SystemOS.vroot`). Скачайте все части `.zip.001`, `.zip.002`, … в одну папку и распакуйте `.zip.001` через **7-Zip**.
+          - **`boot-12gb.img`** — ядро/UEFI для версии **12/256 ГБ**
+          - **`boot-8gb.img`** — ядро/UEFI для версии **8/256 ГБ**
+          - **`userdata-root-sparse.zip.001…`** — многотомный ZIP с корневым образом `userdata-root-sparse.img` (`OS`, `SystemOS`, `OS.vroot`, `SystemOS.vroot`, APFS Data 195 ГБ с пропуском Hello). Скачайте все части в одну папку и распакуйте `.zip.001` через **7-Zip**.
 
-          ### Установка (64-битный Fastboot из Android SDK Platform-Tools):
-          1. Первая установка / обновление корневого раздела (стирает Android `userdata`):
+          ### Установка (Fastboot):
+          1. Первая установка (полностью стирает данные Android `userdata`):
              ```sh
              fastboot flash userdata userdata-root-sparse.img
              fastboot reboot bootloader
              ```
-          2. Запуск:
-             - Для **8/256 ГБ**:
-               ```sh
-               fastboot boot boot-8gb.img
-               ```
+          2. Запуск (образ `boot` не прошивается во флеш, а грузится в ОЗУ):
              - Для **12/256 ГБ**:
                ```sh
                fastboot boot boot-12gb.img
                ```
+             - Для **8/256 ГБ**:
+               ```sh
+               fastboot boot boot-8gb.img
+               ```
+             *(Если при `fastboot boot` возникает ошибка `Invalid Parameter`: выполните `fastboot set_active a` и `fastboot reboot bootloader`.)*
+          3. Возврат в Android (HyperOS):
+             ```sh
+             fastboot -w
+             fastboot reboot
+             ```
           NOTES_EOF
           sed -i 's/^          //' dist/notes.md
           FILES=(dist/boot-*.img dist/userdata-root-sparse.zip.*)
