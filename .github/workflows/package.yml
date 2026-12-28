@@ -45,6 +45,10 @@ on:
         description: "Also build Android sparse userdata root image (userdata-root-sparse.img)"
         type: boolean
         default: false
+      root_image_only:
+        description: "Fast path: skip XNU/UEFI build and only build userdata-root-sparse.img with .vroot tables"
+        type: boolean
+        default: false
       data_seed_url:
         description: "Optional original data.dbr URL for an existing installation; otherwise use the saved cache"
         type: string
@@ -419,6 +423,7 @@ jobs:
         run: echo "UNIXNU_IPSW_JOBS=128" >> "$GITHUB_ENV"
 
       - name: package
+        if: ${{ !inputs.root_image_only }}
         working-directory: device
         env:
           UNIXNU_UNIQUE_CHIP_ID: ${{ steps.seed-key.outputs.seed }}
@@ -446,16 +451,25 @@ jobs:
           scripts/package.sh "${args[@]}"
 
       - name: build sparse userdata root image
-        if: inputs.root_image
+        if: ${{ inputs.root_image || inputs.root_image_only }}
         working-directory: device
         env:
           WORK_DIR: ${{ steps.refs.outputs.work_dir }}
         run: |
-          python3 ../UniXNU/unixnu build userdata -D "$(pwd)" --os "$OS_PROFILE"
+          python3 scripts/prepare-fuxi-root-policies.py --os "$OS_PROFILE" --build-tables --keep-dmg
+          shopt -s nullglob
+          objects=()
+          for table in "../$WORK_DIR/fuxi-root/"*.vroot; do
+            objects+=(--object "$(basename "$table")=$table")
+          done
+          [ ${#objects[@]} -ge 2 ] || { echo "error: expected OS.vroot and SystemOS.vroot tables, got ${#objects[@]}" >&2; exit 1; }
+          python3 ../UniXNU/unixnu build userdata -D "$(pwd)" --os "$OS_PROFILE" "${objects[@]}"
+          rm -f ../UniXNU/out/ipsw/*/*.dmg ../UniXNU/out/ipsw/*/*.dmg.aea
           ROOT_RAW="../$WORK_DIR/userdata/userdata-root.img"
           [ -f "$ROOT_RAW" ] || ROOT_RAW=$(find "../$WORK_DIR/userdata" -maxdepth 2 -name '*.img' | head -n 1)
           [ -n "$ROOT_RAW" ] && [ -f "$ROOT_RAW" ]
           python3 scripts/make-sparse-root-image.py "$ROOT_RAW" "../$WORK_DIR/userdata/userdata-root-sparse.img"
+          rm -f "$ROOT_RAW"
 
       - name: check incremental cache outputs
         id: cache-ready
@@ -532,6 +546,7 @@ jobs:
           key: ${{ steps.seed-key.outputs.key }}-16k
 
       - name: images
+        if: ${{ !inputs.root_image_only }}
         uses: actions/upload-artifact@v4
         with:
           name: images-ios-27.0.1-24A446-v57ap-16k-${{ inputs.ram }}
@@ -546,7 +561,7 @@ jobs:
             ${{ steps.refs.outputs.work_dir }}/runtime/gpuaddon.json
 
       - name: sparse userdata root image
-        if: inputs.root_image
+        if: ${{ inputs.root_image || inputs.root_image_only }}
         uses: actions/upload-artifact@v4
         with:
           name: userdata-root-sparse-ios-27.0.1-24A446-v57ap
