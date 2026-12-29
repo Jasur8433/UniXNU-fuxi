@@ -270,10 +270,26 @@ apple_auth_compat = true
 cellular = true
 
 [payload.install]
-title = "Install and boot"
-confirm = "ERASE all iOS user data and install again?"
-confirm_titles = ["Erase Data, skip Hello, boot", "Erase Data, show Hello, boot"]
-confirm_args = ["data-reset=1", "data-reset=2"]
+title = "Install / Diagnostic boot"
+confirm = "Choose boot mode or ERASE Data:"
+confirm_titles = [
+  "Safe Boot (no ADSP/WiFi/Modem/Cam, keep Data)",
+  "Diag: No ADSP Audio (adsp=0 audio=0)",
+  "Diag: No Wi-Fi & BT (wifi=0 bluetooth=0)",
+  "Diag: No Camera & Modem (cam=0 modem=0)",
+  "Diag: No GPU IFPC & CPU Idle (gpu-ifpc=0 armcpu-psci-idle=0)",
+  "Erase Data, skip Hello, boot",
+  "Erase Data, show Hello, boot",
+]
+confirm_args = [
+  "adsp=0 audio=0 wifi=0 bluetooth=0 modem=0 cam=0 flash=0 gpu-ifpc=0 armcpu-psci-idle=0",
+  "adsp=0 audio=0",
+  "wifi=0 bluetooth=0",
+  "cam=0 flash=0 modem=0",
+  "gpu-ifpc=0 armcpu-psci-idle=0",
+  "data-reset=1",
+  "data-reset=2",
+]
 
 [payload.adt]
 unique_chip_id = "required"
