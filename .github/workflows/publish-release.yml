@@ -31,6 +31,11 @@ on:
         required: false
         default: ""
         type: string
+      repack_menu_from_board:
+        description: "Patch EFI/UniXNU/unixnu.toml in boot-8gb/12gb.img from current board.toml"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -40,6 +45,10 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        if: inputs.repack_menu_from_board
+        uses: actions/checkout@v4
+
       - name: Download all-RAM boot artifact
         if: inputs.boot_all_run_id != ''
         env:
@@ -48,8 +57,18 @@ jobs:
           mkdir -p dist/boot_all_art
           gh run download "${{ inputs.boot_all_run_id }}" -R "${{ github.repository }}" -n images-ios-27.0.1-24A446-v57ap-16k-all -D dist/boot_all_art
           ls -lh dist/boot_all_art/boot/
-          cp dist/boot_all_art/boot/boot-8gb.img dist/boot-8gb.img
-          cp dist/boot_all_art/boot/boot-12gb.img dist/boot-12gb.img
+          if [ "${{ inputs.repack_menu_from_board }}" = "true" ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq mtools clang lld llvm
+            git clone --depth 1 --filter=blob:none --sparse https://github.com/microsoft/mu_basecore.git /tmp/mu
+            git -C /tmp/mu sparse-checkout set BaseTools/Source/C/TianoCompress BaseTools/Source/C/Common BaseTools/Source/C/Include BaseTools/Source/C/Makefiles MdePkg/Include
+            make -C /tmp/mu/BaseTools/Source/C/Common -j4
+            make -C /tmp/mu/BaseTools/Source/C/TianoCompress -j4
+            gh api "repos/UniXNU/uefi-fuxi/contents/Platforms/Xiaomi/fuxiPkg/Tools/InPlace.S?ref=979056a" --jq '.content' | base64 -d > /tmp/InPlace.S
+            python3 scripts/repack-fuxi-menu.py dist/boot_all_art dist /tmp/mu/BaseTools/Source/C/bin/TianoCompress /tmp/InPlace.S
+          else
+            cp dist/boot_all_art/boot/boot-8gb.img dist/boot-8gb.img
+            cp dist/boot_all_art/boot/boot-12gb.img dist/boot-12gb.img
+          fi
           rm -rf dist/boot_all_art
           ls -lh dist/
 
