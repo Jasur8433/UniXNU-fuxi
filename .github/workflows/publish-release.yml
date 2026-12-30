@@ -1,0 +1,163 @@
+name: publish-release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag"
+        required: true
+        type: string
+      title:
+        description: "Release title"
+        required: true
+        type: string
+      boot_all_run_id:
+        description: "Run ID containing images-ios-27.0.1-24A446-v57ap-16k-all"
+        required: false
+        default: ""
+        type: string
+      boot_12gb_run_id:
+        description: "Run ID containing images-ios-27.0.1-24A446-v57ap-16k-12gb"
+        required: false
+        default: ""
+        type: string
+      boot_8gb_run_id:
+        description: "Run ID containing images-ios-27.0.1-24A446-v57ap-16k-8gb"
+        required: false
+        default: ""
+        type: string
+      userdata_run_id:
+        description: "Optional Run ID containing userdata-root-sparse-ios-27.0.1-24A446-v57ap"
+        required: false
+        default: ""
+        type: string
+      repack_menu_from_board:
+        description: "Patch EFI/UniXNU/unixnu.toml in boot-8gb/12gb.img from current board.toml"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        if: inputs.repack_menu_from_board
+        uses: actions/checkout@v4
+
+      - name: Download all-RAM boot artifact
+        if: inputs.boot_all_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist/boot_all_art
+          gh run download "${{ inputs.boot_all_run_id }}" -R "${{ github.repository }}" -n images-ios-27.0.1-24A446-v57ap-16k-all -D dist/boot_all_art
+          ls -lh dist/boot_all_art/boot/
+          if [ "${{ inputs.repack_menu_from_board }}" = "true" ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq mtools clang lld llvm
+            git clone --depth 1 --filter=blob:none --sparse https://github.com/microsoft/mu_basecore.git /tmp/mu
+            git -C /tmp/mu sparse-checkout set BaseTools/Source/C/TianoCompress BaseTools/Source/C/Common BaseTools/Source/C/Include BaseTools/Source/C/Makefiles MdePkg/Include
+            make -C /tmp/mu/BaseTools/Source/C/Common -j4
+            make -C /tmp/mu/BaseTools/Source/C/TianoCompress -j4
+            gh api "repos/UniXNU/uefi-fuxi/contents/Platforms/Xiaomi/fuxiPkg/Tools/InPlace.S?ref=979056a" --jq '.content' | base64 -d > /tmp/InPlace.S
+            python3 scripts/repack-fuxi-menu.py dist/boot_all_art dist /tmp/mu/BaseTools/Source/C/bin/TianoCompress /tmp/InPlace.S
+          else
+            cp dist/boot_all_art/boot/boot-8gb.img dist/boot-8gb.img
+            cp dist/boot_all_art/boot/boot-12gb.img dist/boot-12gb.img
+          fi
+          rm -rf dist/boot_all_art
+          ls -lh dist/
+
+      - name: Download 12GB boot artifact
+        if: inputs.boot_12gb_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist/boot12_art
+          gh run download "${{ inputs.boot_12gb_run_id }}" -R "${{ github.repository }}" -n images-ios-27.0.1-24A446-v57ap-16k-12gb -D dist/boot12_art
+          cp dist/boot12_art/boot/boot.img dist/boot-12gb.img
+          rm -rf dist/boot12_art
+          ls -lh dist/
+
+      - name: Download 8GB boot artifact
+        if: inputs.boot_8gb_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist/boot8_art
+          gh run download "${{ inputs.boot_8gb_run_id }}" -R "${{ github.repository }}" -n images-ios-27.0.1-24A446-v57ap-16k-8gb -D dist/boot8_art
+          cp dist/boot8_art/boot/boot.img dist/boot-8gb.img
+          rm -rf dist/boot8_art
+          ls -lh dist/
+
+      - name: Download and zip-split userdata artifact
+        if: inputs.userdata_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist/userdata_art
+          gh run download "${{ inputs.userdata_run_id }}" -R "${{ github.repository }}" -n userdata-root-sparse-ios-27.0.1-24A446-v57ap -D dist/userdata_art
+          IMG=$(find dist/userdata_art -type f -name '*.img*' | head -n 1)
+          echo "Found userdata image: $IMG"
+          ls -lh "$IMG"
+          7z a -tzip -mx=1 -v1900m dist/userdata-root-sparse.zip "$IMG"
+          rm -rf dist/userdata_art
+          ls -lh dist/
+
+      - name: Create or update GitHub Release and upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          TAG="${{ inputs.tag }}"
+          TITLE="${{ inputs.title }}"
+          cat > dist/notes.md <<'NOTES_EOF'
+          Сборка **iOS 27.0.1 (`24A446`, V57AP)** для **Xiaomi 13 (`fuxi`, SM8550)** — версии **8/256 ГБ** и **12/256 ГБ**.
+
+          ### Требования:
+          - **Модель:** Xiaomi 13 (`fuxi`) с памятью **256 ГБ** (`8/256 ГБ` или `12/256 ГБ`), разблокированный Bootloader.
+          - **Базовая прошивка (обязательно):** официальная китайская **HyperOS 3 — `OS3.0.310.0.WMCCNXM`** (Android 16), загруженная хотя бы один раз.
+          - **Инструменты на ПК:** **64-битный** `fastboot` из официального Android SDK Platform-Tools и **7-Zip**.
+
+          ### Файлы:
+          - **`boot-12gb.img`** — ядро/UEFI для версии **12/256 ГБ**
+          - **`boot-8gb.img`** — ядро/UEFI для версии **8/256 ГБ**
+          - **`userdata-root-sparse.zip.001…`** — многотомный ZIP с корневым образом `userdata-root-sparse.img` (`OS`, `SystemOS`, `OS.vroot`, `SystemOS.vroot`, APFS Data 195 ГБ с пропуском Hello). Скачайте все части в одну папку и распакуйте `.zip.001` через **7-Zip**.
+
+          ### Установка (Fastboot):
+          1. Первая установка (полностью стирает данные Android `userdata`):
+             ```sh
+             fastboot flash userdata userdata-root-sparse.img
+             fastboot reboot bootloader
+             ```
+          2. Запуск (образ `boot` не прошивается во флеш, а грузится в ОЗУ):
+             - Для **12/256 ГБ**:
+               ```sh
+               fastboot boot boot-12gb.img
+               ```
+             - Для **8/256 ГБ**:
+               ```sh
+               fastboot boot boot-8gb.img
+               ```
+             *(Если при `fastboot boot` возникает ошибка `Invalid Parameter`: выполните `fastboot set_active a` и `fastboot reboot bootloader`.)*
+          3. Возврат в Android (HyperOS):
+             ```sh
+             fastboot -w
+             fastboot reboot
+             ```
+          NOTES_EOF
+          sed -i 's/^          //' dist/notes.md
+          FILES=(dist/boot-*.img dist/userdata-root-sparse.zip.*)
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${FILES[@]}" -R "${{ github.repository }}" --clobber
+            gh release edit "$TAG" -R "${{ github.repository }}" --title "$TITLE" --notes-file dist/notes.md
+          else
+            gh release create "$TAG" "${FILES[@]}" \
+              -R "${{ github.repository }}" \
+              --title "$TITLE" \
+              --notes-file dist/notes.md
+          fi
