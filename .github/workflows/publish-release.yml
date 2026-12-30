@@ -36,6 +36,16 @@ on:
         required: false
         default: false
         type: boolean
+      upstream_12gb_run_id:
+        description: "Optional UniXNU/UniXNU-fuxi run ID containing images-ios-27.0.1-24A446-v57ap-16k-12gb"
+        required: false
+        default: ""
+        type: string
+      donor_all_run_id:
+        description: "Optional fork run ID providing 8GB UEFI FD + fork data.dbr seed"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -46,8 +56,30 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        if: inputs.repack_menu_from_board
+        if: inputs.repack_menu_from_board || inputs.upstream_12gb_run_id != ''
         uses: actions/checkout@v4
+
+      - name: Repack upstream 12GB artifact into 8GB & 12GB with diag menu
+        if: inputs.upstream_12gb_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist/up12 dist/donor
+          gh run download "${{ inputs.upstream_12gb_run_id }}" -R UniXNU/UniXNU-fuxi -n images-ios-27.0.1-24A446-v57ap-16k-12gb -D dist/up12
+          EXTRA_ARGS=()
+          if [ -n "${{ inputs.donor_all_run_id }}" ]; then
+            gh run download "${{ inputs.donor_all_run_id }}" -R "${{ github.repository }}" -n images-ios-27.0.1-24A446-v57ap-16k-all -D dist/donor
+            EXTRA_ARGS+=(--fd8-boot dist/donor/boot/boot-8gb.img --data-dbr dist/donor/runtime/data.dbr)
+          fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq mtools clang lld llvm
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/microsoft/mu_basecore.git /tmp/mu
+          git -C /tmp/mu sparse-checkout set BaseTools/Source/C/TianoCompress BaseTools/Source/C/Common BaseTools/Source/C/Include BaseTools/Source/C/Makefiles MdePkg/Include
+          make -C /tmp/mu/BaseTools/Source/C/Common -j4
+          make -C /tmp/mu/BaseTools/Source/C/TianoCompress -j4
+          gh api "repos/UniXNU/uefi-fuxi/contents/Platforms/Xiaomi/fuxiPkg/Tools/InPlace.S?ref=979056a" --jq '.content' | base64 -d > /tmp/InPlace.S
+          python3 scripts/repack-fuxi-menu.py dist/up12 dist /tmp/mu/BaseTools/Source/C/bin/TianoCompress /tmp/InPlace.S "${EXTRA_ARGS[@]}"
+          rm -rf dist/up12 dist/donor
+          ls -lh dist/
 
       - name: Download all-RAM boot artifact
         if: inputs.boot_all_run_id != ''
