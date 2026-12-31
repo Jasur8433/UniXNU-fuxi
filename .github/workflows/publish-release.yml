@@ -69,7 +69,7 @@ jobs:
           EXTRA_ARGS=()
           if [ -n "${{ inputs.donor_all_run_id }}" ]; then
             gh run download "${{ inputs.donor_all_run_id }}" -R "${{ github.repository }}" -n images-ios-27.0.1-24A446-v57ap-16k-all -D dist/donor
-            EXTRA_ARGS+=(--fd8-boot dist/donor/boot/boot-8gb.img --data-dbr dist/donor/runtime/data.dbr)
+            EXTRA_ARGS+=(--fd8-boot dist/donor/boot/boot-8gb.img)
           fi
           sudo apt-get update -qq && sudo apt-get install -y -qq mtools clang lld llvm
           git clone --depth 1 --filter=blob:none --sparse https://github.com/microsoft/mu_basecore.git /tmp/mu
